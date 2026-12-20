@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.db
+*.db-wal
+*.db-shm
+config.json
+logins.json
+error.log
+manifest.json
+*.bak
