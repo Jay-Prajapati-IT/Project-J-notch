@@ -60,6 +60,30 @@ Flip the switches. That's it, your notches are alive. 🎉
 
 They also start by themselves every time you log in to Windows (you can turn that off in the dashboard).
 
+---
+
+## 🤖 Let your AI agent set it all up
+
+Use Claude Code, Codex, Cursor or any AI agent that can run commands on your PC? Copy this prompt, paste it
+to your agent, and it does the whole setup for you:
+
+````text
+Set up Notch-J on my Windows PC from https://github.com/Jay-Prajapati-IT/Project-J-notch
+
+1. Clone the repo (or download the ZIP) into a normal folder such as Documents\Project-J-notch.
+2. Read README.md, install.py and uninstall.py first, and tell me in two lines what the installer will do.
+3. Check that Python 3.10+ with tkinter is installed (python --version, python -c "import tkinter").
+   If it is missing, tell me how to install it from python.org (tick "Add python.exe to PATH") and wait.
+4. Run: python install.py   (no admin rights are needed, do not use admin).
+5. When it finishes, run: python "%LOCALAPPDATA%\Notch-J\app\verify.py"   and show me the result (it should end with CLEAN).
+6. Tell me to click the Notch-J tray icon (near the clock, under the ^ arrow) and switch on the notches I want.
+   If I do not use Chrome, Antigravity IDE or Claude Code, remind me I can switch those notches off.
+Do not change any other settings on my PC and do not send my data anywhere.
+````
+
+The agent only runs the same installer you would run yourself, and `verify.py` proves afterwards that
+everything on your PC is exactly what is in this repo.
+
 <details>
 <summary><b>What exactly does the installer do?</b></summary>
 
