@@ -192,6 +192,7 @@ Press **＋ Add clock** and pick from ~50 cities, or type any time-zone name suc
 | **Hold `Right Alt` for 2 seconds** | Sends them back behind your windows |
 | **`Win+V`** | Opens Clip Notch (instead of Windows' own clipboard panel) |
 | **`1`-`9`** (panel open) | Pastes that item |
+| **`Ctrl` + `1`-`9` + `V`** | Pastes the first N copies at once (`Ctrl+3+V` = the first 3), texts one per line |
 | **📌 / 📍 button** | 📌 pinned = always above everything, 📍 unpinned = sits behind your apps |
 | **`Win+D`** (show desktop) | Notches stay visible, they are not minimised |
 

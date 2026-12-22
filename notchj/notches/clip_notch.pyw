@@ -460,6 +460,7 @@ def desktop_in_front():
 # and asks the widget to open. It runs in its own thread so a busy UI can't make Windows
 # time the hook out. If this widget is not running, Windows' own Win+V works as usual.
 MASK = 0xC11B                      # marks our own dummy key so the hook ignores it
+COMBO_WAIT = 0.6                   # how long a Ctrl+digit is held back to see whether V follows
 LRESULT = ctypes.c_ssize_t
 HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
 
@@ -488,6 +489,10 @@ class WinVHook:
         self.armed = False               # set by the app while the panel is open (digits 1-9 act as paste keys)
         self.max_n = 0                   # only digits up to the number of items on screen are taken
         self.digits = []                 # digits pressed while armed, handed to the app
+        self.multi = []                  # Ctrl+N+V presses (N = how many copies to paste)
+        self.has_items = False           # set by the app: nothing to paste -> Ctrl+digit is left alone
+        self.combo = None                # (N, vk, time) of a Ctrl+digit we are holding back
+        self._combo_v = False            # we took the V of a Ctrl+N+V, so take its key-up too
         self._held = set()
         self.installed = threading.Event()
         self.ok = False
@@ -500,12 +505,65 @@ class WinVHook:
     def _down(vk):
         return bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
+    @staticmethod
+    def _tap(vk, up=False):
+        user32.keybd_event(vk, 0, 2 if up else 0, MASK)
+
+    def flush_combo(self):
+        """No V followed: hand the Ctrl+digit back to the app (e.g. switching browser tabs)."""
+        c, self.combo = self.combo, None
+        if c:
+            self._tap(c[1])
+            self._tap(c[1], up=True)
+
+    def expire_combo(self):
+        c = self.combo
+        if c and time.time() - c[2] > COMBO_WAIT:
+            self.flush_combo()               # Ctrl is still held, so this arrives as Ctrl+digit
+
+    def _combo_key(self, vk, num, down):
+        """Ctrl+N+V handling. True = swallow this event."""
+        if vk == 0x56:
+            if down:
+                if self._combo_v:                        # auto-repeat
+                    return True
+                if self.combo and self._down(0x11):
+                    self.multi.append(self.combo[0])
+                    self.combo = None
+                    self._combo_v = True
+                    return True
+            elif self._combo_v:
+                self._combo_v = False
+                return True
+        if num and down and vk not in self._held and self.has_items:
+            if self._down(0x11) and not (self._down(0x12) or self._down(0x10)
+                                         or self._down(0x5B) or self._down(0x5C)):
+                self.flush_combo()                       # an earlier Ctrl+digit goes out first
+                self.combo = (num, vk, time.time())
+                self._held.add(vk)
+                return True
+        if not self.combo:
+            return False
+        if vk in (0x11, 0xA2, 0xA3):
+            if down:                                     # Ctrl auto-repeat while waiting
+                return False
+            self.flush_combo()                           # Ctrl let go: digit first, then Ctrl up
+            self._tap(vk, up=True)
+            return True
+        if down and vk != self.combo[1]:                 # some other key: keep the typing order
+            self.flush_combo()
+            self._tap(vk)
+            return True
+        return False
+
     def _callback(self, n_code, w_param, l_param):
         try:
             if n_code == 0:
                 k = ctypes.cast(l_param, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
                 vk = k.vkCode
                 num = vk - 0x30 if 0x31 <= vk <= 0x39 else (vk - 0x60 if 0x61 <= vk <= 0x69 else 0)
+                if k.dwExtraInfo != MASK and self._combo_key(vk, num, w_param in (0x100, 0x104)):
+                    return 1
                 if num and k.dwExtraInfo != MASK:
                     if w_param in (0x100, 0x104):                       # key down
                         if vk in self._held:                            # auto-repeat of a taken key
@@ -1282,6 +1340,10 @@ class App:
             self.hook.armed = bool(self.hot_open and self.cfg["expanded"] and self.renaming is None
                                    and not self._in_entry())
             self.hook.max_n = min(9, len(self.row_ui))
+            self.hook.has_items = self.count > 0
+            self.hook.expire_combo()
+            while self.hook.multi:
+                self.paste_first(self.hook.multi.pop(0))
             while self.hook.digits:
                 self.key_number(self.hook.digits.pop(0))
         except Exception:
@@ -1336,6 +1398,51 @@ class App:
             if self.hot_open:
                 if not self.cfg.get("stay_open"):
                     self.root.after(320, self.close_panel)
+
+    def paste_first(self, n):
+        """Ctrl+N+V: paste the first N copies, in the order they are numbered in the list.
+        Texts go in as one block, one per line; images are pasted one after another."""
+        in_panel = bool(self.hot_open and self.cfg["expanded"])
+        tab = self.tab if in_panel else None
+        chunks = []                                  # [kind, text, png]
+        for row in self.store.list("", n, tab)[:n]:
+            got = self.store.get(row[0], tab)
+            if not got:
+                continue
+            kind, text, png = got
+            if kind == "text" and chunks and chunks[-1][0] == "text":
+                chunks[-1][1] += "\r\n" + text
+            else:
+                chunks.append([kind, text, png])
+        if not chunks:
+            return
+        first = self.store.list("", 1, tab)[0][0]
+        newest = self.store.get(first, tab)          # goes back on the clipboard afterwards
+        self.end_typing()
+
+        def put(c):
+            ok = write_clipboard(self.hwnd, c[0], text=c[1], png=c[2])
+            if ok:
+                self.last_seq = user32.GetClipboardSequenceNumber()
+            return ok
+
+        def step(i):
+            if i < len(chunks):
+                if put(chunks[i]):
+                    self.root.after(120, send_paste)
+                self.root.after(450, lambda: step(i + 1))
+                return
+            put(newest)
+            if in_panel and not self.cfg.get("stay_open"):
+                self.close_panel()
+
+        def wait_release(tries=0):                   # start once you let go of Ctrl
+            if user32.GetAsyncKeyState(0x11) & 0x8000 and tries < 100:
+                self.root.after(30, lambda: wait_release(tries + 1))
+            else:
+                step(0)
+
+        wait_release()
 
     def set_stay_open(self, on):
         self.cfg["stay_open"] = bool(on)

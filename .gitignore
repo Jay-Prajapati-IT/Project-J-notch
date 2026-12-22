@@ -8,3 +8,5 @@ logins.json
 error.log
 manifest.json
 *.bak
+config.bat
+node_modules

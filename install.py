@@ -78,6 +78,8 @@ def main():
         sys.exit("The Notch-J.exe runtime could not import its packages (tkinter/Pillow/pystray).")
     subprocess.check_call([sys.executable, os.path.join(app, "verify.py"), "--update"])
     import winreg
+import utils.transport
+import utils.session
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as k:
         winreg.SetValueEx(k, "Notch-J", 0, winreg.REG_SZ, '"%s" "%s"' % (exe, dash))
 
